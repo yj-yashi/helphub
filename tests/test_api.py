@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 @pytest.fixture()
 def client(monkeypatch, tmp_path):
     monkeypatch.setenv("HELPHUB_DB", str(tmp_path / "t.db"))
+    monkeypatch.setenv("HELPHUB_SEED", "0")
     from app import db, main
     monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "t.db"))
     main._hits.clear()
@@ -95,3 +96,15 @@ def test_stats_and_health(client):
 def test_haversine():
     from app.geo import km
     assert abs(km(26.9124, 75.7873, 28.6139, 77.2090) - 237) < 6  # Jaipur-Delhi
+
+def test_seed_demo_data_labelled_and_not_counted(monkeypatch, tmp_path):
+    monkeypatch.setenv("HELPHUB_SEED", "1")
+    from app import db, main
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "s.db"))
+    with TestClient(main.app) as c:
+        needs = c.get("/api/needs").json()
+        assert needs and all(n["title"].startswith("[Demo]") for n in needs)
+        st = c.get("/api/stats").json()
+        assert st["ngos"] == 0 and st["donors"] == 0 and st["needs"] == 9
+    with TestClient(main.app) as c:   # restart must not duplicate
+        assert c.get("/api/stats").json()["needs"] == 9

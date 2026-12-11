@@ -21,6 +21,10 @@ STATIC = Path(__file__).resolve().parent.parent / "static"
 @asynccontextmanager
 async def lifespan(app):
     db.init()
+    if os.environ.get("HELPHUB_SEED", "1") != "0":
+        from .seed import seed
+        with db.connect() as c:
+            seed(c)
     yield
 
 app = FastAPI(title="HelpHub", lifespan=lifespan)
@@ -218,7 +222,9 @@ def post_message(nid: int, body: MsgIn, user=Depends(current_user), c=Depends(co
 @app.get("/api/stats")
 def stats(c=Depends(conn)):
     g = lambda q: c.execute(q).fetchone()[0]
-    return {"ngos": g("SELECT COUNT(*) FROM users WHERE role='ngo'"), "donors": g("SELECT COUNT(*) FROM users WHERE role='donor'"),
+    real = "email NOT LIKE '%@demo.helphub.invalid'"   # demo accounts are not counted as users
+    return {"ngos": g(f"SELECT COUNT(*) FROM users WHERE role='ngo' AND {real}"),
+            "donors": g(f"SELECT COUNT(*) FROM users WHERE role='donor' AND {real}"),
             "needs": g("SELECT COUNT(*) FROM needs"), "fulfilled": g("SELECT COUNT(*) FROM needs WHERE status='fulfilled'"),
             "units_pledged": g("SELECT COALESCE(SUM(qty),0) FROM pledges")}
 

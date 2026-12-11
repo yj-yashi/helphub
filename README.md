@@ -24,3 +24,6 @@ FastAPI, SQLite (WAL), vanilla JS, Leaflet (vendored), Docker, Render, GitHub Ac
 
 ## Limits
 SQLite on Render's free tier lives on ephemeral disk, so data resets on redeploy. Fine for a demo, not for real donations: **no payments, no moderation, no email verification.**
+
+## Demo data
+An empty database is seeded on startup with 9 clearly labelled `[Demo]` needs from fictional NGOs (real city coordinates, fictional organisations and quantities). Demo accounts use a reserved `.invalid` email domain and are excluded from the header statistics. Disable with `HELPHUB_SEED=0`.
