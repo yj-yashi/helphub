@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HelpHub – real-time donation &amp; aid</title>
+<link rel="stylesheet" href="/static/vendor/leaflet.css">
+<style>
+*{box-sizing:border-box}body{margin:0;font:15px/1.4 system-ui,sans-serif;color:#1d2433;background:#f5f6f8}
+header{display:flex;gap:12px;align-items:center;padding:10px 16px;background:#14532d;color:#fff;flex-wrap:wrap}
+header h1{font-size:18px;margin:0}header .sp{flex:1}header button{background:#fff;color:#14532d;border:0;border-radius:6px;padding:6px 12px;cursor:pointer}
+#stats{font-size:12px;opacity:.9}
+main{display:grid;grid-template-columns:420px 1fr;height:calc(100vh - 52px)}
+@media(max-width:800px){main{grid-template-columns:1fr;grid-template-rows:45vh 1fr;height:auto}}
+#side{overflow:auto;padding:12px}#map{height:100%;min-height:300px}
+.bar{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}select,input,textarea,button{font:inherit}
+select,input,textarea{padding:6px 8px;border:1px solid #c9ced8;border-radius:6px;width:100%}.bar select,.bar button{width:auto}
+button.p{background:#15803d;color:#fff;border:0;border-radius:6px;padding:7px 12px;cursor:pointer}button.g{background:#fff;border:1px solid #c9ced8;border-radius:6px;padding:6px 10px;cursor:pointer}
+.card{background:#fff;border-radius:8px;padding:10px 12px;margin-bottom:10px;border:1px solid #e3e6ec;cursor:pointer}.card.sel{border-color:#15803d;box-shadow:0 0 0 2px #bbf7d0}
+.card h3{margin:0 0 2px;font-size:15px}.meta{font-size:12px;color:#5b6477}.tag{display:inline-block;background:#dcfce7;color:#14532d;border-radius:10px;padding:0 8px;font-size:11px}
+.prog{height:8px;background:#e5e7eb;border-radius:4px;margin:8px 0;overflow:hidden}.prog i{display:block;height:100%;background:#16a34a}
+.row{display:flex;gap:6px;align-items:center}.row input{width:80px}
+dialog{border:0;border-radius:10px;padding:16px;width:min(380px,92vw)}dialog::backdrop{background:#0006}dialog label{display:block;margin:8px 0 2px;font-size:13px}
+#msgs{max-height:160px;overflow:auto;background:#f8fafc;border-radius:6px;padding:6px;margin:8px 0;font-size:13px}.m b{font-size:12px}
+.toast{position:fixed;right:14px;bottom:14px;background:#14532d;color:#fff;padding:8px 14px;border-radius:8px;display:none}.err{color:#b91c1c;font-size:13px}
+</style></head><body>
+<header><h1>🤝 HelpHub</h1><span id="stats"></span><span class="sp"></span><span id="who"></span>
+<button id="authBtn">Log in / Sign up</button><button id="newBtn" style="display:none">+ Post a need</button></header>
+<main><div id="side">
+ <div class="bar"><select id="cat"><option value="">All categories</option><option>food</option><option>medical</option><option>clothing</option><option>shelter</option><option>education</option><option>other</option></select>
+ <button class="g" id="loc">📍 Nearest to me</button></div>
+ <div id="list"></div></div><div id="map"></div></main>
+<div class="toast" id="toast"></div>
+
+<dialog id="authDlg"><form method="dialog" id="authForm">
+ <h3 id="authTitle">Log in</h3>
+ <div id="regOnly"><label>Name / organisation</label><input id="aName" maxlength="80">
+ <label>I am a</label><select id="aRole"><option value="donor">Donor</option><option value="ngo">NGO</option></select></div>
+ <label>Email</label><input id="aEmail" type="email" required><label>Password (8+ characters)</label><input id="aPw" type="password" required minlength="8">
+ <p class="err" id="authErr"></p><div class="row"><button class="p" type="submit">Continue</button><button type="button" class="g" id="swap">Need an account?</button><button type="button" class="g" onclick="authDlg.close()">Cancel</button></div></form></dialog>
+
+<dialog id="needDlg"><form method="dialog" id="needForm"><h3>Post a need</h3>
+ <label>Title</label><input id="nTitle" required minlength="3" maxlength="120">
+ <label>Details</label><textarea id="nDesc" rows="2" maxlength="1000"></textarea>
+ <label>Category</label><select id="nCat"><option>food</option><option>medical</option><option>clothing</option><option>shelter</option><option>education</option><option>other</option></select>
+ <label>Units needed</label><input id="nGoal" type="number" min="1" max="100000" required>
+ <label>Location</label><div class="meta">Click the map to place the pin, or use your location.</div><div class="row"><input id="nLat" readonly placeholder="lat" style="width:50%"><input id="nLng" readonly placeholder="lng" style="width:50%"></div>
+ <p class="err" id="needErr"></p><div class="row"><button class="p" type="submit">Post</button><button type="button" class="g" onclick="needDlg.close()">Cancel</button></div></form></dialog>
+
+<script src="/static/vendor/leaflet.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let me=JSON.parse(localStorage.getItem('hh_me')||'null'),needs=[],sel=null,pos=null,reg=false,markers={},pick=null;
+const map=L.map('map').setView([22.5,79],5);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap'}).addTo(map);
+map.on('click',e=>{ if(!$('needDlg').open)return; setPick(e.latlng.lat,e.latlng.lng) });
+function setPick(la,ln){ $('nLat').value=la.toFixed(5);$('nLng').value=ln.toFixed(5); if(pick)pick.setLatLng([la,ln]);else pick=L.marker([la,ln]).addTo(map) }
+const api=async(p,o={})=>{const h={'Content-Type':'application/json'};if(me)h.Authorization='Bearer '+me.token;
+ const r=await fetch('/api'+p,{...o,headers:h});const j=await r.json().catch(()=>({}));
+ if(!r.ok)throw new Error(typeof j.detail==='string'?j.detail:(j.detail?.[0]?.msg||'Request failed'));return j};
+function toast(t){const e=$('toast');e.textContent=t;e.style.display='block';setTimeout(()=>e.style.display='none',3000)}
+function ui(){ $('who').textContent=me?`${me.name} (${me.role})`:''; $('authBtn').textContent=me?'Log out':'Log in / Sign up'; $('newBtn').style.display=me&&me.role==='ngo'?'':'none' }
+async function load(){ const q=new URLSearchParams(); if($('cat').value)q.set('category',$('cat').value); if(pos){q.set('lat',pos[0]);q.set('lng',pos[1])}
+ needs=await api('/needs?'+q); render(); stats() }
+async function stats(){ const s=await api('/stats'); $('stats').textContent=`${s.ngos} NGOs · ${s.donors} donors · ${s.needs} needs · ${s.units_pledged} units pledged` }
+function render(){ const l=$('list'); l.innerHTML=needs.length?'':'<p class="meta">No open needs yet.</p>';
+ Object.values(markers).forEach(m=>m.remove()); markers={};
+ needs.forEach(n=>{ const pct=Math.min(100,Math.round(n.pledged/n.goal*100));
+  const d=document.createElement('div'); d.className='card'+(sel===n.id?' sel':''); d.id='n'+n.id;
+  d.innerHTML=`<h3>${esc(n.title)}</h3><div class="meta"><span class="tag">${esc(n.category)}</span> ${esc(n.ngo)}${n.distance_km!=null?' · '+n.distance_km+' km':''}</div>
+  <div class="prog"><i style="width:${pct}%"></i></div><div class="meta">${n.pledged} / ${n.goal} units pledged</div>`;
+  d.onclick=()=>open_(n.id); l.appendChild(d);
+  markers[n.id]=L.marker([n.lat,n.lng]).addTo(map).bindTooltip(n.title).on('click',()=>open_(n.id)) });
+ if(sel)open_(sel,true) }
+async function open_(id,keep){ sel=id; const n=needs.find(x=>x.id===id); if(!n)return; if(!keep)map.setView([n.lat,n.lng],Math.max(map.getZoom(),11));
+ document.querySelectorAll('.card').forEach(c=>c.classList.toggle('sel',c.id==='n'+id));
+ const c=$('n'+id); let ex=c.querySelector('.x'); if(ex)ex.remove(); ex=document.createElement('div'); ex.className='x';
+ const ms=await api(`/needs/${id}/messages`);
+ ex.innerHTML=`<p>${esc(n.description||'')}</p>
+ ${me&&me.role==='donor'?`<div class="row"><input id="q" type="number" min="1" max="${n.goal-n.pledged}" value="1"><button class="p" id="pl">Pledge units</button></div>`:''}
+ <div id="msgs">${ms.map(m=>`<div class="m"><b>${esc(m.name)} (${esc(m.role)})</b> ${esc(m.body)}</div>`).join('')||'<span class="meta">No messages yet.</span>'}</div>
+ ${me?`<div class="row"><input id="mt" maxlength="500" placeholder="Message…" style="flex:1;width:auto"><button class="g" id="ms">Send</button></div>`:'<div class="meta">Log in to pledge or message.</div>'}`;
+ ex.onclick=e=>e.stopPropagation(); c.appendChild(ex);
+ const pl=$('pl'); if(pl)pl.onclick=async()=>{try{await api(`/needs/${id}/pledge`,{method:'POST',body:JSON.stringify({qty:+$('q').value})});toast('Pledge recorded, thank you!')}catch(e){toast(e.message)}};
+ const ms_=$('ms'); if(ms_)ms_.onclick=async()=>{const t=$('mt').value.trim();if(!t)return;try{await api(`/needs/${id}/messages`,{method:'POST',body:JSON.stringify({body:t})})}catch(e){toast(e.message)}} }
+$('cat').onchange=load;
+$('loc').onclick=()=>navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>{pos=[p.coords.latitude,p.coords.longitude];map.setView(pos,11);load()},()=>toast('Location blocked')):toast('No geolocation');
+$('authBtn').onclick=()=>{ if(me){me=null;localStorage.removeItem('hh_me');ui();load()} else {$('authErr').textContent='';authDlg.showModal()} };
+$('swap').onclick=()=>{reg=!reg;$('regOnly').style.display=reg?'':'none';$('authTitle').textContent=reg?'Sign up':'Log in';$('swap').textContent=reg?'Have an account?':'Need an account?'};
+$('regOnly').style.display='none';
+$('authForm').onsubmit=async e=>{e.preventDefault();try{const b={email:$('aEmail').value,password:$('aPw').value};if(reg){b.name=$('aName').value;b.role=$('aRole').value}
+ me=await api(reg?'/register':'/login',{method:'POST',body:JSON.stringify(b)});localStorage.setItem('hh_me',JSON.stringify(me));authDlg.close();ui();load()}catch(x){$('authErr').textContent=x.message}};
+$('newBtn').onclick=()=>{$('needErr').textContent='';needDlg.showModal();if(navigator.geolocation)navigator.geolocation.getCurrentPosition(p=>{setPick(p.coords.latitude,p.coords.longitude);map.setView([p.coords.latitude,p.coords.longitude],12)})};
+$('needForm').onsubmit=async e=>{e.preventDefault();try{if(!$('nLat').value)throw new Error('Pick a location on the map');
+ await api('/needs',{method:'POST',body:JSON.stringify({title:$('nTitle').value,description:$('nDesc').value,category:$('nCat').value,goal:+$('nGoal').value,lat:+$('nLat').value,lng:+$('nLng').value})});
+ needDlg.close();if(pick){pick.remove();pick=null}$('needForm').reset();toast('Need posted')}catch(x){$('needErr').textContent=x.message}};
+const authDlg=$('authDlg'),needDlg=$('needDlg');
+function live(){const es=new EventSource('/api/stream');
+ es.onmessage=ev=>{const m=JSON.parse(ev.data);
+  if(m.type==='need'||m.type==='pledge'||m.type==='user'){load()}
+  else if(m.type==='message'&&m.need_id===sel){open_(sel,true)}}}
+ui();load();live();
+</script></body></html>

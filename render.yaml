@@ -1,0 +1,6 @@
+services:
+  - type: web
+    name: helphub
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
