@@ -2,7 +2,7 @@
 
 A real-time donation and aid platform. NGOs post needs (food, medical, shelter…) with a map pin and a unit goal; donors see the nearest needs first, pledge units, and message the NGO. Every page updates live when anyone posts, pledges or messages.
 
-**Live:** _(see repo About link)_ · Free tier: the first load after idle takes ~30 s to wake.
+**Live:** https://helphub-encj.onrender.com · Free tier: the first load after idle takes ~30 s to wake.
 
 ## Features
 - Two roles (NGO / donor) with scrypt-hashed passwords and bearer tokens; role rules enforced server-side
